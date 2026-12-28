@@ -1,147 +1,346 @@
-# uplift-stability-bank
+# Assessing the Stability and Uncertainty of Uplift Models in Banking
 
-Code for the research project "Assessing the Stability and Uncertainty of Uplift Models in Banking" (ITMO University, Master's programme "Big Data and Machine Learning", 2026/27).
+Scientific internship research project at ITMO University, Master's programme in Big Data and Machine Learning, 2026/27.
 
-Author: Alexandr Turkia. Supervisor: V. N. Leonenko.
+**Author:** Alexandr Turkia  
+**Supervisor:** V. N. Leonenko
 
-## Problem
+## 1. Research objective
 
-An uplift model estimates how much a treatment (an e-mail, a call, an offer) changes the behaviour of a customer. Such models are usually compared by the Qini coefficient and uplift@k. These metrics are noisy: the conclusion "model A is better than model B" may depend on which customers ended up in the test set and on which sample the model was trained.
+Uplift models estimate how a treatment, such as an email, a telephone call or a promotional offer, changes customer behaviour.
 
-The project checks how far such a comparison can be trusted:
+The performance of these models is commonly evaluated using the Qini coefficient and uplift at a specified contact budget. However, estimated performance depends on the customers selected for training and evaluation. Consequently, the ranking of competing models may change across samples.
 
-1. The open-data experiment compares baseline methods inspired by Devriendt et al. (2018). The protocol is an adaptation.
-2. A semi-synthetic experiment is built on bank transactions: customer features are real, the treatment and its effect are set by us, so the true effect is known.
-3. Several ways of building a confidence interval for the metrics are compared, and we check whether they cover the true value.
+This research investigates three questions:
 
-## Data
+1. How stable are comparisons between uplift models across different training and evaluation samples?
+2. Does the model with the highest overall ranking performance also achieve the highest uplift under a limited contact budget?
+3. How does model retraining contribute to uncertainty in performance estimates?
 
-- **Hillstrom** (open): an e-mail campaign of an online shop, 64,000 customers, treatment assigned at random (Hillstrom, 2008). Downloaded by a script, see below.
-- **Bank transactions** (not public): not included in the repository and cannot be shared. The data format is described in Guleva et al. (2023). Preparation and simulation artifacts stay local. The public files describe the design and contain no bank result tables.
+The study combines a randomized email experiment with a semi-synthetic banking experiment.
 
-## Installation
+## 2. Data
 
-Python 3.12 is required.
+### Hillstrom email experiment
 
-Windows (PowerShell):
+The Hillstrom dataset contains 64,000 customers randomly assigned to three groups:
 
+- Women's merchandise email
+- Men's merchandise email
+- No email
+
+The outcome is whether a customer visited the website within two weeks.
+
+The primary comparison uses 42,693 customers from the women's email and control groups. Additional experiments examine the men's email and the combined email groups.
+
+The dataset is publicly available and can be downloaded using the provided script.
+
+### Banking transactions
+
+The banking experiment uses historical transaction records to construct customer features. Treatment assignment and treatment effects are simulated, allowing the underlying individual treatment effects to be known.
+
+Customer features describe spending, transaction frequency and purchasing activity across spending categories during the preceding 12 months.
+
+The outcome indicates whether a customer purchases from a previously unused spending category during the following month.
+
+Four campaign dates are considered:
+
+- 1 April 2019
+- 1 July 2019
+- 1 October 2019
+- 1 October 2021
+
+Spending thresholds are calculated separately for each historical period using transactions available before the corresponding campaign date.
+
+The banking dataset is confidential. Raw transactions, customer-level features and private simulation outputs are excluded from this repository.
+
+## 3. Methods
+
+The primary experiment compares 11 targeting rules.
+
+| Method | Description |
+|---|---|
+| Random | Random customer ranking |
+| Response-LR | Logistic regression predicting response across both treatment groups |
+| Response-treated | Logistic regression trained exclusively on treated customers |
+| T-LR | Two separate logistic regression models for treated and control customers |
+| CT-LR | Class transformation with logistic regression |
+| S-GB | Gradient boosting with treatment assignment as an additional feature |
+| S-GB-reg | Regularized single-model gradient boosting |
+| T-GB | Separate gradient boosting models for treated and control customers |
+| T-GB-reg | Regularized two-model gradient boosting |
+| URF | Uplift random forest |
+| URF-reg | Regularized uplift random forest |
+
+The implementations use scikit-learn, scikit-uplift and CausalML.
+
+## 4. Experimental design
+
+### Model evaluation
+
+The primary experiment uses repeated stratified five-fold cross-validation with ten repetitions, producing 50 matched evaluation splits.
+
+All competing methods are evaluated on identical partitions within each comparison. Categorical encoding and preprocessing are fitted using training observations only.
+
+The evaluation metrics include:
+
+- Normalized Qini coefficient
+- Normalized area under the uplift curve (AUUC)
+- Uplift at the top 10%, 20% and 30% of customers
+- Standard deviation of performance across splits
+- Paired differences between competing methods
+
+### Stability and uncertainty
+
+The analysis examines:
+
+- Variation in performance across training and evaluation samples
+- Bootstrap confidence intervals
+- Dependence between repeated cross-validation splits
+- Nadeau-Bengio corrected confidence intervals
+- Sensitivity to model regularization
+- Sensitivity to the choice of response baseline
+- Repeated customer profiles across folds
+- Nested model selection
+- Treatment permutation tests
+
+### Semi-synthetic banking experiment
+
+The banking simulation considers four treatment-effect scenarios:
+
+| Scenario | Description |
+|---|---|
+| Even | Constant probability of an additional purchase among baseline non-buyers |
+| Growing | Treatment response increases with the baseline probability ranking |
+| Segment | Treatment response is concentrated within a selected customer segment |
+| Adverse | Treatment may generate additional purchases or prevent purchases among selected customers |
+
+The simulation distinguishes uncertainty associated with a fixed fitted model from uncertainty associated with repeated model training.
+
+## 5. Main results
+
+### Women's email experiment
+
+The following results are averages across 50 evaluation splits. Uplift values are expressed in percentage points.
+
+| Method | Mean Qini | Uplift @ 30% |
+|---|---:|---:|
+| Random | 0.0025 | 4.79 |
+| Response-LR | 0.0170 | 5.63 |
+| Response-treated | 0.0366 | 6.97 |
+| T-LR | **0.0633** | 7.32 |
+| CT-LR | 0.0612 | 7.75 |
+| S-GB | 0.0575 | 6.83 |
+| S-GB-reg | 0.0606 | 6.97 |
+| T-GB | 0.0552 | 7.10 |
+| T-GB-reg | 0.0566 | 6.81 |
+| URF | 0.0583 | 7.66 |
+| URF-reg | 0.0620 | **7.78** |
+
+T-LR achieved the highest mean normalized Qini coefficient, while the regularized uplift random forest achieved the highest mean uplift at the 30% contact budget.
+
+The difference between URF-reg and CT-LR at this budget was approximately 0.03 percentage points.
+
+### Effect of the response baseline
+
+The estimated advantage of CT-LR depends on the response model used for comparison.
+
+| Comparison at 30% | Mean difference (pp) | Corrected 95% confidence interval (pp) |
+|---|---:|---:|
+| CT-LR vs. Random | +2.97 | [1.22, 4.71] |
+| CT-LR vs. Response-LR | +2.13 | [0.75, 3.51] |
+| CT-LR vs. Response-treated | +0.79 | [-0.51, 2.08] |
+| CT-LR vs. T-LR | +0.43 | [-0.61, 1.48] |
+| CT-LR vs. URF-reg | -0.03 | [-1.20, 1.15] |
+
+Training the response model exclusively on treated customers reduced the estimated advantage of CT-LR from 2.13 to 0.79 percentage points. The corrected confidence interval for the latter comparison includes zero.
+
+### Additional findings
+
+- Regularization reduced the difference between training and evaluation performance for all three tree-based model families.
+- Model rankings depended on the email campaign and contact budget.
+- In the men's email experiment, the treated-only response model achieved higher mean uplift at 30% than CT-LR.
+- Accounting for dependence between evaluation splits widened confidence intervals.
+- The model with the highest overall Qini coefficient did not necessarily provide the highest uplift at a fixed contact budget.
+
+### Result files
+
+| File | Contents |
+|---|---|
+| [summary.csv](results/revision/summary.csv) | Performance metrics for the extended model comparison |
+| [paired.csv](results/revision/paired.csv) | Paired differences and corrected confidence intervals |
+| [ranks.csv](results/revision/ranks.csv) | Ranking stability for the eight common targeting rules |
+| [nested_outer.csv](results/revision/nested_outer.csv) | Outer-fold performance after nested model selection |
+| [null_summary.csv](results/revision/null_summary.csv) | Treatment permutation results |
+| [max_abs_original_change.csv](results/revision/max_abs_original_change.csv) | Numerical comparison of preprocessing approaches |
+| [SUMMARY.md](results/SUMMARY.md) | Seven-method benchmark, diagnostics, uncertainty estimates and banking experiment definitions |
+| [Figures](results/figures/) | Graphical results from the seven-method benchmark |
+
+## 6. Installation
+
+The project uses Python 3.12.
+
+Clone the repository:
+
+```bash
+git clone https://github.com/Kedelip/Assessing-the-Stability-and-Uncertainty-of-Uplift-Models-in-Banking.git
+cd Assessing-the-Stability-and-Uncertainty-of-Uplift-Models-in-Banking
 ```
+
+### Windows (PowerShell)
+
+```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python scripts\check_env.py
-```
-
-Linux and macOS:
-
-```
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python scripts/check_env.py
 ```
 
-`check_env.py` must end with the line `RESULT: everything works`. The message about `duecredit` and the note that `sklift.viz` cannot be imported are expected.
+### Linux and macOS
 
-## Running
-
-### Hillstrom experiment
-
-Run these commands from the repository root in the activated environment. The first command downloads Hillstrom if needed. The second recomputes all public tables, figures and the summary. Without `--redo`, the runner can reuse the tables included in this repository.
-
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python scripts/check_env.py
 ```
+
+A successful environment check ends with:
+
+```text
+RESULT: everything works
+```
+
+Messages concerning the optional `duecredit` dependency and the unavailable `sklift.viz` module are expected.
+
+The complete dependency snapshot is available in [requirements-lock.txt](requirements-lock.txt).
+
+## 7. Reproducing the public experiments
+
+Run the following commands from the repository root with the virtual environment activated.
+
+### Step 1. Download the Hillstrom dataset
+
+```bash
 python scripts/download_hillstrom.py
-python scripts/run_all.py --only hillstrom,robustness,diagnostics,intervals,figures,summary --redo
 ```
 
-Check `logs/full/status.json` for six `ok` stages. Skips for missing private figures are expected. The full public run uses 50 splits. Small differences in the uplift forest can occur across platforms. The reference run used Python 3.12 on Windows. The full environment snapshot is in `requirements-lock.txt`.
+The dataset is saved to `data/hillstrom.csv`.
 
-For a short check, `python scripts/run_all.py --smoke` uses the public Hillstrom data and a simulated customer table for the bank stages. It writes to a separate directory.
+### Step 2. Reproduce the seven-method benchmark
 
-### Local runs with authorized data
-
-Run locally with authorized data. Each panel uses a spending cap estimated only from earlier transactions. Full coverage under this procedure remains unconfirmed.
-
+```bash
+python scripts/run_all.py --only hillstrom,robustness,diagnostics,intervals,figures,summary --redo --jobs 4
 ```
+
+This command produces the benchmark performance tables, robustness checks, confidence intervals, diagnostic statistics and figures.
+
+The outputs are stored in:
+
+- `results/hillstrom/`
+- `results/figures/`
+- `results/SUMMARY.md`
+
+### Step 3. Reproduce the extended 11-method comparison
+
+```bash
+python scripts/revalidate.py --jobs 4
+python scripts/summarize_revision.py
+```
+
+These scripts reproduce the extended comparison, including the treated-only response baseline, regularized models, repeated-profile experiments, nested model selection and treatment permutation tests.
+
+The outputs are stored in `results/revision/`.
+
+The primary performance estimates are available in `summary.csv`. Select rows where `setting` equals `womens` to obtain the 11-method comparison presented in Section 5.
+
+### Short experimental run
+
+A reduced experiment can be executed using:
+
+```bash
+python scripts/revalidate.py --quick --jobs 4
+python scripts/summarize_revision.py --quick
+```
+
+Short-run results are written to `results_quick/revision/` and do not overwrite the full experimental results.
+
+### Tests
+
+Run the automated tests:
+
+```bash
+python scripts/test_all.py
+```
+
+## 8. Reproducing the banking experiment
+
+Access to the confidential transaction dataset is required.
+
+Prepare the historical customer panels:
+
+```bash
 python scripts/prepare_data.py --transactions "PATH_TO_PRIVATE_CSV"
+```
+
+The default output directory is `results_private/panels/`.
+
+Run a reduced banking experiment:
+
+```bash
 python scripts/run_all.py --only prepare,sim_A,sim_N,sim_B,sim_C,summarize --quick --jobs 4
+```
+
+Run the full simulation:
+
+```bash
 python scripts/run_all.py --only prepare,sim_A,sim_N,sim_B,sim_C,summarize --jobs 4
 ```
 
-`run_all.py` goes through the stages below. Each stage is also a script that can be run on its own, and each accepts `--smoke` and `--quick`. Short runs write to `results_smoke/` and `results_quick/` and never overwrite the results of a full run.
+To use historical panels stored elsewhere, specify their directory using `--data`.
 
-| Stage | Script | What it does | Full run |
-|---|---|---|---|
-| `hillstrom` | `run_hillstrom.py` | main experiment on Hillstrom (women's e-mail versus no e-mail): randomization check, Qini curves, metrics on 50 splits, two sources of spread | 5-15 min |
-| `robustness` | `run_hillstrom_robustness.py` | the same five-fold evaluation for the men's e-mail and without the feature `history_segment` | 5-10 min |
-| `diagnostics` | `run_hillstrom_diagnostics.py` | why the two e-mails differ: effect in subgroups, trends | 1 min |
-| `intervals` | `run_hillstrom_intervals.py` | three intervals for the own metrics and for differences of two methods; Nadeau-Bengio correction for the five-fold evaluation | 5-10 min |
-| `prepare` | `run_bank_prepare.py` | part 2: describes the customers and the scenarios (summary tables only) | 1 min |
-| `sim_A`, `sim_N`, `sim_B`, `sim_C` | `run_bank_sim.py --part A` ... | part 2: the simulation, see `src/design.py` for the plan | hours |
-| `summarize` | `summarize_bank.py` | part 2: coverage, widths, decisions | 1 min |
-| `figures` | `make_figures.py` | all figures (PNG for slides, PDF for the paper) | 1 min |
-| `summary` | `make_summary.py` | `results/SUMMARY.md` | seconds |
-| `reports` | `collect_reports.py` | one text file with the main slices of all summary tables | seconds |
+Full simulation outputs remain private. Confidence interval coverage under the date-specific preprocessing procedure has not yet been established.
 
-Useful options of `run_all.py`: `--only sim_A,summarize,figures,reports` (run some stages), `--skip sim_B,sim_C`, `--jobs 4` (number of processor cores, default: all), `--data <path>` (directory of date-specific panels), `--estimate` (measure one repetition and print the expected time of every part), `--redo` (recompute Hillstrom stages whose tables already exist).
+## 9. Repository structure
 
-A stopped or crashed run is started again with the same command. Hillstrom stages whose tables exist are skipped; the simulation saves small pieces of work as it goes and continues from the pieces that are on disk. Logs are in `logs/<mode>/run_all.log`, failures in `logs/<mode>/errors.log`.
-
-The stages of part 2 need the bank data, so without access to them only `--smoke` (invented table) and the Hillstrom stages can be run. The bank simulations save intermediate files and aggregates in `results_private/`, which Git ignores.
-
-Tests: `python tests/test_checks.py`, `python tests/test_metrics.py`, `python tests/test_semisynth.py`.
-
-Run parameters are saved next to the results (`results/hillstrom/run_info.json`, `config.json` of every simulated configuration).
-
-## Original methods
-
-| Name | What it is |
+| Directory or file | Purpose |
 |---|---|
-| `Random` | baseline: customers in random order |
-| `Response-LR` | baseline: ordinary response model (logistic regression), ignores the treatment |
-| `T-LR` | two models (treated and control), logistic regression |
-| `T-GB` | two models, gradient boosting |
-| `S-GB` | single model with the treatment flag as a feature, gradient boosting |
-| `CT-LR` | class transformation, logistic regression |
-| `URF` | uplift random forest (causalml) |
+| `data/` | Local storage for downloaded public data |
+| `scripts/` | Executable experiment and data preparation scripts |
+| `src/` | Model implementations, evaluation metrics and simulation functions |
+| `tests/` | Automated tests |
+| `notebooks/` | Directory reserved for exploratory notebooks |
+| `results/hillstrom/` | Seven-method benchmark results |
+| `results/revision/` | Extended model comparisons and statistical analyses |
+| `results/figures/` | Figures in PNG and PDF formats |
+| `results/SUMMARY.md` | Benchmark results and simulation definitions |
+| `requirements.txt` | Required Python packages |
+| `requirements-lock.txt` | Dependency versions used in the experimental environment |
 
-The meta-learners come from scikit-uplift, the uplift forest from causalml. The original seven rules use fixed parameters. The extended comparison includes a treated-only response model, regularized trees and nested selection.
+Private data, simulation outputs, temporary files and execution logs are excluded through `.gitignore`.
 
-## Structure
+## 10. Limitations
 
-| Path | Contents |
-|---|---|
-| `scripts/` | scripts run from the command line |
-| `src/` | reusable functions. Part 1: data loading (`data.py`), methods (`models.py`), five-fold evaluation (`evaluation.py`), randomization check (`checks.py`). Part 2: customers, outcome and baseline model (`bank.py`), campaign generator with a known effect (`semisynth.py`), own metrics (`metrics.py`), intervals (`intervals.py`), plan of the simulation (`design.py`), the simulation (`simulation.py`). Common: run modes (`runconfig.py`), figures (`plots.py`) |
-| `tests/` | tests |
-| `notebooks/` | reserved for notebooks. Experiments currently run as scripts |
-| `results/` | tables with metrics and figures based on open data; all key numbers are in `results/SUMMARY.md`, figure descriptions in `results/figures/README.md` |
-| `results_private/` | results based on the bank data, not tracked by git |
-| `data/` | data, not tracked by git |
+- The public experiment uses a single randomized retail dataset. Its findings may differ across industries and campaign types.
+- Website visits provide no direct estimate of the financial return of a banking campaign.
+- Repeated cross-validation splits share observations. The corrected confidence intervals provide an approximate adjustment for this dependence.
+- The evaluation of multiple targeting rules introduces uncertainty associated with model selection.
+- Identical customer profiles do not necessarily represent the same individual.
+- The banking experiment uses simulated treatment effects. Its results cannot establish the effectiveness of an actual banking campaign.
+- Independent randomized banking experiments would be required to confirm the practical effectiveness of the targeting rules.
 
-## Original results
+## 11. References
 
-In the women’s email comparison, the five uplift methods beat Response-LR on normalized Qini in 245 of 250 paired method-by-split comparisons. In the men’s email comparison they did so in 38 of 250. These counts describe the splits and are dependent because customers recur across splits.
+1. Devriendt, F., Moldovan, D., & Verbeke, W. (2018). A literature survey and experimental evaluation of the state-of-the-art in uplift modeling. *Big Data, 6*(1), 13–41. https://doi.org/10.1089/big.2017.0104
 
-Part 1 (Hillstrom): all tables and key numbers are in `results/SUMMARY.md`, the tables themselves in `results/hillstrom/`, the figures in `results/figures/` with a description of every figure in `results/figures/README.md`.
+2. Hillstrom, K. (2008). The MineThatData E-Mail Analytics and Data Mining Challenge. MineThatData.
 
-Part 2: the definitions (outcome, scenarios, intervals, what counts as the truth) are fixed in `results/SUMMARY.md`, section 10. The numbers stay in `results_private/`.
+3. Yadlowsky, S., Fleming, S., Shah, N., Brunskill, E., & Wager, S. (2025). Evaluating treatment prioritization rules via rank-weighted average treatment effects. *Journal of the American Statistical Association, 120*(549), 38–51. https://doi.org/10.1080/01621459.2024.2393466
 
-## Limitations
+4. Bokelmann, B., & Lessmann, S. (2023). Improving uplift model evaluation on randomized controlled trial data. *European Journal of Operational Research, 313*(2), 691–707. https://doi.org/10.1016/j.ejor.2023.09.018
 
-- The bank data are not public, so the second part of the work cannot be reproduced without access to them. The first part (Hillstrom) is fully reproducible.
-- The bank data contain no real marketing campaign. The treatment effect in the second part is set artificially; the conclusions concern the properties of metrics and intervals, not the real effectiveness of campaigns.
-- The source code of Devriendt et al. (2018) is not publicly available; the experimental protocol is assembled from the description and common practice.
-- Nested model selection compares a limited grid. The same trial informed study design and cannot serve as independent external confirmation.
-- The spread from training is estimated by retraining a method on bootstrap copies of the training sample and evaluating on one fixed test sample. This estimate also contains test noise. Its contribution to interval coverage needs empirical evaluation.
-- In part 2 samples are drawn with replacement from separate training and test pools, so large samples contain repeated customers.
-- Both campaigns share the no-email controls. Results depend on the comparison, baseline, budget and evaluation design.
+5. Liu, Y., & Yuan, C. (2025). We Have It Covered: A Resampling-based Method for Uplift Model Comparison. https://arxiv.org/abs/2509.04315
 
-## References
+6. Guleva, V. Yu., Kovatsev, A. N., Surikov, A. G., Chunaev, P. V., Gornova, G. V., & Boukhanovskiy, A. V. (2023). Value-based modeling of economic decision making in conditions of unsteady environment. *Scientific and Technical Journal of Information Technologies, Mechanics and Optics, 23*(1), 121–135. https://doi.org/10.17586/2226-1494-2023-23-1-121-135
 
-- Devriendt F., Moldovan D., Verbeke W. A literature survey and experimental evaluation of the state-of-the-art in uplift modeling. Big Data, 2018, 6(1), 13-41. doi: 10.1089/big.2017.0104
-- Yadlowsky S., Fleming S., Shah N., Brunskill E., Wager S. Evaluating Treatment Prioritization Rules via Rank-Weighted Average Treatment Effects. Journal of the American Statistical Association, 2025, 120(549), 38-51. doi: 10.1080/01621459.2024.2393466
-- Liu Y., Yuan C. We Have It Covered: A Resampling-based Method for Uplift Model Comparison. arXiv:2509.04315, 2025.
-- Bokelmann B., Lessmann S. Improving uplift model evaluation on randomized controlled trial data. European Journal of Operational Research, 2024, 313(2), 691-707. doi: 10.1016/j.ejor.2023.09.018
-- Guleva V.Yu., Kovatsev A.N., Surikov A.G., Chunaev P.V., Gornova G.V., Boukhanovskiy A.V. Value-based modeling of economic decision making in conditions of unsteady environment. Scientific and Technical Journal of Information Technologies, Mechanics and Optics, 2023, vol. 23, no. 1, pp. 121-135 (in Russian). doi: 10.17586/2226-1494-2023-23-1-121-135
-- Hillstrom K. The MineThatData E-Mail Analytics and Data Mining Challenge. MineThatData blog, 2008.
+7. Nadeau, C., & Bengio, Y. (2003). Inference for the generalization error. *Machine Learning, 52*, 239–281. https://doi.org/10.1023/A:1024068626366
