@@ -1,0 +1,41 @@
+# Data never goes into the repository (neither raw nor derived)
+data/*
+!data/README.md
+NIR_data/
+*.csv
+*.csv.gz
+*.parquet
+*.npz
+*.zip
+.env
+.env.*
+client_month*
+ALL_REPORTS.txt
+BANK_SUMMARY.md
+*_report.txt
+
+# Tables with metrics in results/ may be committed
+!results/hillstrom/*.csv
+
+# Results based on the bank data (tables and figures): not published without the supervisor's permission
+results_private/
+
+# Short runs (--quick, --smoke) and logs: never committed
+results_quick/
+results_smoke/
+logs/
+
+# Personal working notes and draft scripts
+notes/
+scripts/drafts/
+
+# Environment and service files
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.vscode/
+.idea/
+
+!results/revision/*.csv
+*.pkl

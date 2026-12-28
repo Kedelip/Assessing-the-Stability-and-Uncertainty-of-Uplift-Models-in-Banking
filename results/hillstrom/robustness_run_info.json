@@ -1,0 +1,18 @@
+{
+  "quick": false,
+  "mode": "full",
+  "seed": 0,
+  "n_splits": 5,
+  "n_repeats": 10,
+  "variants": {
+    "mens_email": {
+      "n_customers": 42613,
+      "n_features": 15
+    },
+    "no_history_segment": {
+      "n_customers": 42693,
+      "n_features": 9
+    }
+  },
+  "seconds": 87
+}

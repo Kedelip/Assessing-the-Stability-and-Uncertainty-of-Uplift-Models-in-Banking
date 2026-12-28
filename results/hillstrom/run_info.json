@@ -1,0 +1,23 @@
+{
+  "quick": false,
+  "mode": "full",
+  "seed": 0,
+  "treatment": "womens",
+  "n_customers": 42693,
+  "n_train": 29885,
+  "n_test": 12808,
+  "n_splits": 5,
+  "n_repeats": 10,
+  "n_boot_test": 1000,
+  "n_boot_train": 100,
+  "methods": [
+    "Random",
+    "Response-LR",
+    "T-LR",
+    "CT-LR",
+    "S-GB",
+    "T-GB",
+    "URF"
+  ],
+  "seconds": 142
+}

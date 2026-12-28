@@ -1,0 +1,13 @@
+# Versions the project code was tested with (Python 3.12).
+# Install into a separate environment:  pip install -r requirements.txt
+
+pandas==3.1.0
+numpy==2.5.4
+scipy==1.18.1
+scikit-learn==1.9.0      # do not upgrade to 1.10: scikit-uplift metrics will stop working
+matplotlib==3.11.2
+
+scikit-uplift==0.5.1     # S/T/class-transformation models and reference metrics
+causalml==0.18.0         # uplift tree and uplift random forest
+
+ipykernel                # makes the environment visible in Jupyter
