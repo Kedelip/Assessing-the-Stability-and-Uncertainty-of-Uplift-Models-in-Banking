@@ -52,7 +52,7 @@ def comparison_facts(cv, methods):
         f"to {means.max():.4f} ({means.idxmax()}); largest difference {means.max() - means.min():.4f}.",
         f"Standard deviation of Qini over the splits for the uplift methods: "
         f"from {sds.min():.4f} to {sds.max():.4f}.",
-        f"Number of splits on which each uplift method is the best one: {best_text}.",
+        f"First places among the five uplift methods on these splits: {best_text}.",
         f"Random targeting (true Qini 0): from {wide['Random'].min():+.4f} to {wide['Random'].max():+.4f}; "
         f"Response-LR is below zero on {int((wide['Response-LR'] < 0).sum())} splits.",
     ]
@@ -85,7 +85,9 @@ out += ["## 1. Setup", "",
         f"({info['n_splits'] * info['n_repeats']} splits). Seed: {info['seed']}.",
         f"- Bootstrap: {info['n_boot_test']} repetitions of the test sample, "
         f"{info['n_boot_train']} trainings on a resampled training sample.",
-        f"- Methods: {', '.join(methods)}. Qini and AUUC are the normalized versions from scikit-uplift.",
+        f"- Methods: {', '.join(methods)}. Sections 3–6 use normalized Qini and AUUC from scikit-uplift.",
+        "- At each contact budget, select the largest whole number of customers within the limit. "
+        "Break score ties in input order. Section 9 uses the same rule for each resample.",
         ""]
 
 # ------------------------------------------------------------------
@@ -132,11 +134,9 @@ out += ["## 5. Two sources of spread of Qini (base split)", "",
         "`interval_wider_by_%`: how much wider an interval would be if both sources were combined "
         "(assuming they are independent) compared with the test sample alone.", "",
         md_table(sp), "",
-        "Important caveat: `sd_train` is an upper bound of the spread from training, not its value. All retrained "
-        "models are evaluated on the same finite test sample, and two models that rank customers differently "
-        "also get different test noise. This extra noise is part of `sd_train`. The row `Random` shows its size: "
-        "a random order has no training at all, yet its `sd_train` is close to its `sd_test`. Therefore `train_to_test` and "
-        "`interval_wider_by_%` are upper bounds as well.", ""]
+        "All refitted models use the same finite test set. When a ranking changes, different customers "
+        "can enter the selected group. The resulting `sd_train` reflects both the change in the fitted "
+        "ranking and the particular test sample. It cannot isolate the contribution of training alone.", ""]
 
 # ------------------------------------------------------------------
 out += ["## 6. Robustness checks", ""]
@@ -311,9 +311,8 @@ else:
              f"{lowest['level']}), still above zero")},
     ])
     out += [md_table(scenarios), "",
-            "The first two scenarios are therefore anchored in a real experiment, and the real experiment also "
-            "shows what to expect from them: when the effect is even, uplift methods have nothing to rank on; "
-            "when it is concentrated in a segment, they clearly beat the response model. The last two scenarios "
+            "The first two scenarios reflect patterns observed in the two emails. The comparisons here use "
+            "the pooled response baseline. The result can change with a different baseline. The last two scenarios "
             "have no counterpart in these data and are included as stress tests. The trends are descriptive: "
             "six slopes are examined without a correction for multiple comparisons.", ""]
 
@@ -324,7 +323,7 @@ if not (RES / "intervals.csv").exists():
 else:
     iv = pd.read_csv(RES / "intervals.csv")
     iv_pairs = pd.read_csv(RES / "intervals_pairs.csv")
-    out += ["Metrics here are the own ones from `src/metrics.py` (unnormalized Qini and uplift in the top "
+    out += ["This section uses the metrics in `src/metrics.py` (unnormalized Qini and uplift in the top "
             "10/20/30%), the same as in part 2. Three intervals of the form estimate +/- 1.96 x standard "
             "error: `plain` (bootstrap of the test sample), `half` (half-sample bootstrap, the scheme of "
             "causalml) and `train` (plain plus the spread from training). `sd_train`: spread of the metric "
@@ -340,8 +339,8 @@ else:
         f"The half-sample standard error is {ratio.min():.2f} to {ratio.max():.2f} of the plain bootstrap one "
         f"for the uplift methods: the two schemes agree.",
         f"Adding `sd_train` makes the interval {100 * wider.min():.0f}% to {100 * wider.max():.0f}% wider for the "
-        f"uplift methods. This is an upper bound: `sd_train` also contains test noise (see the caveat in "
-        f"section 5), so the interval `train` is conservative.",
+        "uplift methods. This measures the change in width. The holdout alone cannot establish "
+        "how often the interval covers the target in repeated experiments.",
     ]), "", "Differences of two methods (first minus second), unnormalized Qini, computed on the same "
             "resamples and the same retrainings:", "",
             md_table(iv_pairs.loc[iv_pairs["metric"] == "qini", ["pair", "difference", "se_plain", "se_half", "sd_train",
@@ -410,7 +409,7 @@ out += ["## 10. Part 2: definitions of the semi-synthetic experiment", "",
             "plays the role of the population, so a sample contains repeated customers (a sample as large as the "
             "pool contains about 63% of its customers); every copy gets its own treatment and outcome.",
             "The interval `train` uses the spread of the metric over a few retrainings evaluated on the same test "
-            "sample. This spread also contains test noise, so the interval is conservative by construction.",
+            "sample. Its coverage for each target must be assessed separately.",
             "Truth A: the true metric of one trained model on the whole test pool, computed from the known "
             "individual effects. Truth B: the average of truth A over many trainings of the same method.",
             "Coverage: the share of repetitions in which an interval contains the truth; its simulation error "
@@ -421,12 +420,10 @@ out += ["## 10. Part 2: definitions of the semi-synthetic experiment", "",
 out += ["## 11. How to read these numbers", "",
         "- The spread over the cross-validation splits is not a confidence interval: "
         "the splits reuse the same customers and are dependent.",
-        "- Sections 5 and 9 use one base split. The spread from training (`sd_train`) is estimated by retraining "
-        "on bootstrap copies of the training sample and evaluating on one fixed test sample; it contains test "
-        "noise and is an upper bound. Separating the two (for example by a bootstrap of the differences between "
-        "retrained models) is left for further work.",
-        "- Hyperparameters of the methods are fixed and were not tuned.",
-        "- All numbers refer to one open dataset from online retail.",
+        "- Sections 5 and 9 use one holdout. The interval that includes refitting variation is a "
+        "sensitivity analysis. The data do not establish its nominal coverage.",
+        "- The seven benchmark rules use fixed hyperparameters. The extended analysis separately compares regularized variants.",
+        "- The empirical results refer to one randomized retail trial. Section 10 describes a banking simulation design.",
         ""]
 
 path = PUBLIC / "SUMMARY.md"

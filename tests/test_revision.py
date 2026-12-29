@@ -107,6 +107,36 @@ def test_paired_alignment():
     assert np.allclose(result.difference,.1) and np.allclose(result.high,result.low)
 
 
+def test_rank_stability_all_rules():
+    from scripts.summarize_revision import rank_stability, METRICS, BASE, TREES
+    models = BASE + [name + "-reg" for name in TREES]
+    rows = [dict(method=m, repeat=0, fold=i, **{key: float(m in winners) for key in METRICS})
+            for i, winners in enumerate([{"URF-reg"}, {"T-LR"}, {"T-LR", "CT-LR"}]) for m in models]
+    ranks = pd.DataFrame(rank_stability(pd.DataFrame(rows), "womens"))
+    ranks = ranks[ranks.metric == "qini"].set_index("method")
+    assert len(ranks) == 11 and ranks.methods.eq(11).all()
+    assert ranks.loc["URF-reg", "first_count"] == 1
+    assert ranks.loc["T-LR", "first_count"] == 2
+    assert ranks.loc["CT-LR", "top_share"] == 1 / 3
+
+
+def test_archive_uses_matching_splits():
+    from scripts.summarize_revision import archived_changes, METRICS
+    from src.models import METHODS
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d)
+        (path / "hillstrom").mkdir()
+        (path / "revision").mkdir()
+        data = pd.DataFrame([dict(repeat=i//5, fold=i%5, method=m, **{k: i/100. for k in METRICS})
+                             for i in range(50) for m in METHODS])
+        data.to_csv(path / "hillstrom" / "cv_metrics.csv", index=False)
+        data.loc[0, "qini"] += .001
+        data.sample(frac=1, random_state=4).to_csv(path / "revision" / "womens.csv", index=False)
+        result = archived_changes(path)
+        assert np.isclose(result.loc[METHODS[0], "qini"], .001)
+        assert np.isclose(result.to_numpy().sum(), .001)
+
+
 if __name__=="__main__":
     for key,func in list(globals().items()):
         if key.startswith("test_"):

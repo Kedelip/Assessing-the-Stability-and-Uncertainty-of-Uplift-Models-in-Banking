@@ -88,6 +88,59 @@ def test_top_counts():
     assert top_counts(y, t, -np.arange(10.0), 0.4) == (2, 1, 2, 2)
 
 
+def test_fractional_contact_budget():
+    from src.evaluation import all_metrics
+    y, t, score = make_sample(12808, seed=10)
+    observed = all_metrics(y, score, t)
+    for pct, count in [(10, 1280), (20, 2561), (30, 3842)]:
+        k = pct / 100
+        idx = np.argsort(-score)[:count]
+        treated = idx[t[idx] == 1]
+        control = idx[t[idx] == 0]
+        expected = y[treated].mean() - y[control].mean()
+        assert top_counts(y, t, score, k) == (len(treated), y[treated].sum(),
+                                              len(control), y[control].sum())
+        assert np.isclose(observed[f"uplift_at_{pct}"], expected)
+        assert np.isclose(true_metrics(y, score)[pct // 10], y[idx].mean())
+
+
+def test_ties_keep_input_order():
+    from src.evaluation import all_metrics
+    score = np.array([3, 5, 3, 4] + [1] * 7)
+    t = np.array([1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0])
+    y = np.array([1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0])
+    assert top_counts(y, t, score, 0.3) == (2, 1, 1, 0)
+    assert all_metrics(y, score, t)["uplift_at_30"] == 0.5
+    assert sample_metrics(y, t, score)[3] == 0.5
+    assert np.isclose(true_metrics(y, score)[3], 1 / 3)
+    y[[0, 2]] = y[[2, 0]]
+    assert all_metrics(y, score, t)["uplift_at_30"] == 0
+
+
+def test_weighted_fractional_cutoffs():
+    y, t, score = make_sample(37, seed=8)
+    score = np.round(score, 1)
+    rng = np.random.default_rng(42)
+    counts = np.array([rng.multinomial(n, np.full(37, 1 / 37)) for n in (31, 37, 56)])
+    order = np.argsort(-score, kind="stable")
+    for weights, result in zip(counts, sample_metrics(y, t, score, counts)):
+        rows = np.repeat(order, weights[order])
+        expected = []
+        for i in range(1, 21):
+            idx = rows[:len(rows) * i // 20]
+            a, b = y[idx][t[idx] == 1], y[idx][t[idx] == 0]
+            expected.append(a.mean() - b.mean() if len(a) and len(b) else 0.)
+        qini = np.mean(GRID * (np.array(expected) - expected[-1]))
+        np.testing.assert_allclose(result, [qini, expected[1], expected[3], expected[5]], atol=1e-14)
+
+
+def test_empty_top_group():
+    y, t, score = make_sample(3)
+    assert top_counts(y, t, score, .3) == (0, 0, 0, 0)
+    assert np.all(true_metrics(y, score)[1:] == 0)
+    assert np.all(sample_metrics(y, t, score)[1:] == 0)
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):

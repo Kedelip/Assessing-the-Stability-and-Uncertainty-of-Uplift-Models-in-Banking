@@ -1,4 +1,5 @@
 """Calculate paired intervals, rank stability, nested results and permutation summaries."""
+import argparse
 import sys
 from pathlib import Path
 import numpy as np
@@ -47,8 +48,52 @@ def select_nested(inner,outer):
     return pd.DataFrame(rows)
 
 
+def rank_stability(part, label):
+    rows = []
+    for metric in METRICS:
+        values = part.pivot(index=KEY, columns="method", values=metric)
+        if values.isna().any().any():
+            raise ValueError(f"Incomplete ranking for {label}")
+        ranks = values.rank(axis=1, ascending=False)
+        wins = values.eq(values.max(axis=1), axis=0).sum()
+        means = values.mean()
+        mean_ranks = means.rank(ascending=False)
+        for method in values.columns:
+            rows.append(dict(setting=label, metric=metric, method=method, mean=means[method],
+                             rank_by_mean=mean_ranks[method], mean_rank=ranks[method].mean(),
+                             rank_sd=ranks[method].std(), methods=len(values.columns),
+                             splits=len(values), first_count=int(wins[method]),
+                             top_share=wins[method] / len(values)))
+    return rows
+
+
+def archived_changes(archive):
+    keys = KEY + ["method"]
+    original = pd.read_csv(archive / "hillstrom" / "cv_metrics.csv")
+    comparison = pd.read_csv(archive / "revision" / "womens.csv")
+    a, b = (frame.set_index(keys)[METRICS].sort_index()
+            for frame in (original, comparison))
+    if not a.index.is_unique or not b.index.is_unique:
+        raise ValueError("Duplicate method and split in archived results")
+    if len(a) != 350 or not a.index.isin(b.index).all():
+        raise ValueError("Expected 350 matched scores in the archived results")
+    change = (a - b.loc[a.index]).abs()
+    if not np.isfinite(change.to_numpy()).all():
+        raise ValueError("Missing or non-finite archived score")
+    return change.groupby("method").max()
+
+
 def main():
-    quick = "--quick" in sys.argv
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--quick", action="store_true")
+    mode.add_argument("--archive", type=Path, help="Results directory from commit cb946b4")
+    args = parser.parse_args()
+    quick = args.quick
+    if args.archive is not None:
+        if args.archive.resolve() == (ROOT / "results").resolve():
+            parser.error("--archive must point to a separate historical results directory")
+        historical = archived_changes(args.archive)
     out = ROOT/("results_quick" if quick else "results")/"revision"
     tables, intervals, ranks = [], [], []
     for setting, repeats in [("womens",10),("mens",10),("combined",2),("unique",2),("grouped",2)]:
@@ -75,14 +120,7 @@ def main():
                 rows=int(part.n_train.iloc[0]+part.n_test.iloc[0]),
                 overlap_rate=(part.matching_rows/part.n_test).mean()))
             intervals.append(paired(part).assign(setting=label))
-            for metric in METRICS:
-                v = part.pivot(index=KEY,columns="method",values=metric)[BASE]
-                rank = v.rank(axis=1,ascending=False)
-                for m in BASE:
-                    ranks.append(dict(setting=label,metric=metric,method=m,mean=v[m].mean(),
-                                      rank_by_mean=v.mean().rank(ascending=False)[m],
-                                      mean_rank=rank[m].mean(),rank_sd=rank[m].std(),
-                                      top_share=(v[m]==v.max(axis=1)).mean()))
+            ranks.extend(rank_stability(part, label))
     pd.concat(tables).to_csv(out/"summary.csv",index=False)
     pd.concat(intervals).to_csv(out/"paired.csv",index=False)
     pd.DataFrame(ranks).to_csv(out/"ranks.csv",index=False)
@@ -97,12 +135,8 @@ def main():
     pd.DataFrame(dict(observed=real,permutations=len(shuffled),null_mean=shuffled.mean(),
             null_sd=shuffled.std(),q025=shuffled.quantile(.025),q975=shuffled.quantile(.975),
             p_upper=(1+(shuffled>=real).sum())/(1+len(shuffled)))).to_csv(out/"null_summary.csv")
-    if not quick:
-        saved = pd.read_csv(ROOT/"results"/"hillstrom"/"cv_metrics.csv")
-        keys = KEY+["method"]
-        a,b = (f.set_index(keys)[METRICS].sort_index() for f in [outer,saved])
-        assert len(b)==350 and b.index.isin(a.index).all()
-        (a.loc[b.index]-b).abs().groupby("method").max().to_csv(out/"max_abs_original_change.csv")
+    if args.archive is not None:
+        historical.to_csv(out / "max_abs_original_change.csv")
     print("Validated",out)
 
 

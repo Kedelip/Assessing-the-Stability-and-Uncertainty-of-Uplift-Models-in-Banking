@@ -17,7 +17,7 @@ This research investigates three questions:
 2. Does the model with the highest overall ranking performance also achieve the highest uplift under a limited contact budget?
 3. How does model retraining contribute to uncertainty in performance estimates?
 
-The study combines a randomized email experiment with a semi-synthetic banking experiment.
+The model comparisons use the randomized Hillstrom retail email trial. Historical bank transactions support a separate simulation design with hypothetical offers.
 
 ## 2. Data
 
@@ -80,7 +80,9 @@ The implementations use scikit-learn, scikit-uplift and CausalML.
 
 The primary experiment uses repeated stratified five-fold cross-validation with ten repetitions, producing 50 matched evaluation splits.
 
-All competing methods are evaluated on identical partitions within each comparison. Categorical encoding and preprocessing are fitted using training observations only.
+All competing methods are evaluated on identical partitions within each comparison. Categorical encoding and scaling use training observations only.
+
+For a fixed budget, customers are ranked by decreasing score. Ties retain their input order. The selected count is the contact fraction times the sample size, rounded down to stay within the budget. The holdout, cross-validation, bootstrap resamples and simulated population use the same rule. At 30% of 12,808 customers this gives 3,842 contacts. The continuous Qini curves in Figure 1 interpolate between ranking positions.
 
 The evaluation metrics include:
 
@@ -115,7 +117,7 @@ The banking simulation considers four treatment-effect scenarios:
 | Segment | Treatment response is concentrated within a selected customer segment |
 | Adverse | Treatment may generate additional purchases or prevent purchases among selected customers |
 
-The simulation distinguishes uncertainty associated with a fixed fitted model from uncertainty associated with repeated model training.
+The simulation distinguishes uncertainty for a fixed fitted model from uncertainty after retraining. Adding variation across refits widens the test interval. Coverage for either target remains unverified.
 
 ## 5. Main results
 
@@ -127,31 +129,33 @@ The following results are averages across 50 evaluation splits. Uplift values ar
 |---|---:|---:|
 | Random | 0.0025 | 4.79 |
 | Response-LR | 0.0170 | 5.63 |
-| Response-treated | 0.0366 | 6.97 |
+| Response-treated | 0.0366 | 6.96 |
 | T-LR | **0.0633** | 7.32 |
 | CT-LR | 0.0612 | 7.75 |
 | S-GB | 0.0575 | 6.83 |
-| S-GB-reg | 0.0606 | 6.97 |
-| T-GB | 0.0552 | 7.10 |
-| T-GB-reg | 0.0566 | 6.81 |
+| S-GB-reg | 0.0606 | 6.95 |
+| T-GB | 0.0552 | 7.08 |
+| T-GB-reg | 0.0566 | 6.80 |
 | URF | 0.0583 | 7.66 |
 | URF-reg | 0.0620 | **7.78** |
 
 T-LR achieved the highest mean normalized Qini coefficient, while the regularized uplift random forest achieved the highest mean uplift at the 30% contact budget.
 
-The difference between URF-reg and CT-LR at this budget was approximately 0.03 percentage points.
+Across all 11 rules, T-LR ranked first on normalized Qini in 9 of 50 splits. URF-reg ranked first on uplift at 30% in 9 of 50. The splits share customers, so these frequencies describe this experiment. They do not estimate the probability of winning a future campaign.
+
+Using unrounded split scores, URF-reg led CT-LR by 0.024 percentage points at 30%. The corrected interval below allows either rule to perform better.
 
 ### Effect of the response baseline
 
-The estimated advantage of CT-LR depends on the response model used for comparison.
+The estimated advantage of CT-LR depends on the response model used for comparison. Differences and corrected intervals use unrounded paired scores.
 
 | Comparison at 30% | Mean difference (pp) | Corrected 95% confidence interval (pp) |
 |---|---:|---:|
-| CT-LR vs. Random | +2.97 | [1.22, 4.71] |
+| CT-LR vs. Random | +2.96 | [1.22, 4.71] |
 | CT-LR vs. Response-LR | +2.13 | [0.75, 3.51] |
-| CT-LR vs. Response-treated | +0.79 | [-0.51, 2.08] |
+| CT-LR vs. Response-treated | +0.79 | [-0.50, 2.08] |
 | CT-LR vs. T-LR | +0.43 | [-0.61, 1.48] |
-| CT-LR vs. URF-reg | -0.03 | [-1.20, 1.15] |
+| CT-LR vs. URF-reg | -0.02 | [-1.21, 1.16] |
 
 Training the response model exclusively on treated customers reduced the estimated advantage of CT-LR from 2.13 to 0.79 percentage points. The corrected confidence interval for the latter comparison includes zero.
 
@@ -169,10 +173,10 @@ Training the response model exclusively on treated customers reduced the estimat
 |---|---|
 | [summary.csv](results/revision/summary.csv) | Performance metrics for the extended model comparison |
 | [paired.csv](results/revision/paired.csv) | Paired differences and corrected confidence intervals |
-| [ranks.csv](results/revision/ranks.csv) | Ranking stability for the eight common targeting rules |
+| [ranks.csv](results/revision/ranks.csv) | Ranks and first-place counts across all rules in each setting (11 for the primary comparison) |
 | [nested_outer.csv](results/revision/nested_outer.csv) | Outer-fold performance after nested model selection |
 | [null_summary.csv](results/revision/null_summary.csv) | Treatment permutation results |
-| [max_abs_original_change.csv](results/revision/max_abs_original_change.csv) | Numerical comparison of preprocessing approaches |
+| [max_abs_original_change.csv](results/revision/max_abs_original_change.csv) | Matched differences between the two archived score tables at commit `cb946b4` |
 | [SUMMARY.md](results/SUMMARY.md) | Seven-method benchmark, diagnostics, uncertainty estimates and banking experiment definitions |
 | [Figures](results/figures/) | Graphical results from the seven-method benchmark |
 
@@ -252,7 +256,19 @@ These scripts reproduce the extended comparison, including the treated-only resp
 
 The outputs are stored in `results/revision/`.
 
-The primary performance estimates are available in `summary.csv`. Select rows where `setting` equals `womens` to obtain the 11-method comparison presented in Section 5.
+Select `setting=womens` in `summary.csv`, `paired.csv` and `ranks.csv` for the eleven-rule results. In `ranks.csv`, `first_count` includes shared first places and `top_share` divides that count by the number of splits. Each ranking uses every rule evaluated in that setting. The seven-rule benchmark has its own tables and figures.
+
+### Archived preprocessing comparison
+
+Section 4.4 of the report compares the two score tables saved in [commit cb946b4](https://github.com/Kedelip/Assessing-the-Stability-and-Uncertainty-of-Uplift-Models-in-Banking/tree/cb946b4282d953c5de17e9ec7a22d9fde2aac05f/results). The comparison matches the seven original rules by method, repetition and fold. Both current runners fit the encoder within each training fold.
+
+A standard run preserves `max_abs_original_change.csv`. To reproduce that historical table, extract the archived commit separately. Point the optional argument at its `results` directory, which must contain `hillstrom/cv_metrics.csv` and `revision/womens.csv`.
+
+```bash
+python scripts/summarize_revision.py --archive "../archived-cb946b4/results"
+```
+
+The archived tables predate the current tie rule. Their differences describe those two runs and cannot isolate the effect of encoding alone.
 
 ### Short experimental run
 
@@ -267,7 +283,7 @@ Short-run results are written to `results_quick/revision/` and do not overwrite 
 
 ### Tests
 
-Run the automated tests:
+The tests cover contact counts, ties, weighted resampling, ranking frequencies, paired differences and the timing of the bank features. They use synthetic inputs.
 
 ```bash
 python scripts/test_all.py
@@ -337,7 +353,7 @@ Private data, simulation outputs, temporary files and execution logs are exclude
 
 3. Yadlowsky, S., Fleming, S., Shah, N., Brunskill, E., & Wager, S. (2025). Evaluating treatment prioritization rules via rank-weighted average treatment effects. *Journal of the American Statistical Association, 120*(549), 38–51. https://doi.org/10.1080/01621459.2024.2393466
 
-4. Bokelmann, B., & Lessmann, S. (2023). Improving uplift model evaluation on randomized controlled trial data. *European Journal of Operational Research, 313*(2), 691–707. https://doi.org/10.1016/j.ejor.2023.09.018
+4. Bokelmann, B., & Lessmann, S. (2024). Improving uplift model evaluation on randomized controlled trial data. *European Journal of Operational Research, 313*(2), 691–707. https://doi.org/10.1016/j.ejor.2023.09.018
 
 5. Liu, Y., & Yuan, C. (2025). We Have It Covered: A Resampling-based Method for Uplift Model Comparison. https://arxiv.org/abs/2509.04315
 

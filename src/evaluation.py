@@ -6,8 +6,9 @@ import warnings
 import pandas as pd
 from joblib import Parallel, delayed
 from sklearn.model_selection import RepeatedStratifiedKFold
-from sklift.metrics import qini_auc_score, uplift_at_k, uplift_auc_score
+from sklift.metrics import qini_auc_score, uplift_auc_score
 
+from src.metrics import sample_metrics
 from src.models import METHODS, fit_predict
 
 METRICS = ["qini", "auuc", "uplift_at_10", "uplift_at_20", "uplift_at_30"]
@@ -15,12 +16,13 @@ METRICS = ["qini", "auuc", "uplift_at_10", "uplift_at_20", "uplift_at_30"]
 
 def all_metrics(y, score, t):
     """All ranking-quality metrics for one set of scores."""
+    _, u10, u20, u30 = sample_metrics(y, t, score)
     return {
         "qini": qini_auc_score(y, score, t),
         "auuc": uplift_auc_score(y, score, t),
-        "uplift_at_10": uplift_at_k(y, score, t, strategy="overall", k=0.1),
-        "uplift_at_20": uplift_at_k(y, score, t, strategy="overall", k=0.2),
-        "uplift_at_30": uplift_at_k(y, score, t, strategy="overall", k=0.3),
+        "uplift_at_10": u10,
+        "uplift_at_20": u20,
+        "uplift_at_30": u30,
     }
 
 

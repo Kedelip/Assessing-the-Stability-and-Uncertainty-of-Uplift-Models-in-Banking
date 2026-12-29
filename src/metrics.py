@@ -29,9 +29,12 @@ def _summarize(uplift):
     return np.concatenate([qini[..., None], uplift[..., _TOP_POSITIONS]], axis=-1)
 
 
-def _prefix_lengths(n):
-    """How many customers form the top 5%, 10%, ..., 100% of a list of n customers."""
-    return np.ceil(GRID * n - 1e-9).astype(int)
+def _prefix_lengths(n, share=GRID):
+    return np.floor(np.nextafter(np.asarray(share) * n, np.inf)).astype(np.int64)
+
+
+def _rank(score):
+    return np.argsort(-np.asarray(score, dtype=float), kind="stable")
 
 
 def sample_metrics(y, t, score, weights=None):
@@ -42,7 +45,7 @@ def sample_metrics(y, t, score, weights=None):
                   enters each resample. Then the result has one row per resample.
     If a top group has no treated or no control customers, its uplift is taken as 0.
     """
-    order = np.argsort(-np.asarray(score), kind="stable")       # highest score first
+    order = _rank(score)
     y, t = np.asarray(y, dtype=float)[order], np.asarray(t, dtype=float)[order]
     single = weights is None
     W = np.ones((1, len(y))) if single else np.asarray(weights, dtype=float)[:, order]
@@ -54,7 +57,7 @@ def sample_metrics(y, t, score, weights=None):
 
     # how many customers make up each top share, and where this count is reached in the list;
     # a customer that enters a resample several times may be taken only partly (`part`)
-    need = np.ceil(GRID * cum_all[:, -1:] - 1e-9)
+    need = _prefix_lengths(cum_all[:, -1:])
     last = np.stack([np.searchsorted(cum_all[b, 1:], need[b]) for b in range(len(W))])
     last = np.minimum(last, W.shape[1] - 1)
     part = need - np.take_along_axis(cum_all, last, axis=1)
@@ -72,16 +75,17 @@ def sample_metrics(y, t, score, weights=None):
 
 def true_metrics(tau, score):
     """The same four metrics when the individual effect tau of every customer is known."""
-    order = np.argsort(-np.asarray(score), kind="stable")
+    order = _rank(score)
     tau = np.asarray(tau, dtype=float)[order]
     lengths = _prefix_lengths(len(tau))
-    uplift = tau.cumsum()[lengths - 1] / lengths          # mean true effect in every top share
+    totals = np.r_[0.0, tau.cumsum()][lengths]
+    uplift = totals / np.maximum(lengths, 1)
     return _summarize(uplift)
 
 
 def top_counts(y, t, score, share):
     """Counts inside the top share: treated, treated with outcome 1, control, control with outcome 1."""
-    order = np.argsort(-np.asarray(score), kind="stable")
-    k = int(np.ceil(share * len(order) - 1e-9))
+    order = _rank(score)
+    k = int(_prefix_lengths(len(order), share))
     y, t = np.asarray(y)[order][:k], np.asarray(t)[order][:k]
     return int(t.sum()), int((y * t).sum()), int((1 - t).sum()), int((y * (1 - t)).sum())
